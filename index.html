@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HEX → RGB / HSL</title>
+  <style>
+    :root{--bg:#0b0d12;--panel:#121621;--accent:#5eead4;--muted:#93a3b8;--border:#1f2433}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; background:var(--bg); color:#e5e7eb;}
+    header{padding:24px 16px; text-align:center}
+    header h1{margin:0 0 8px; font-size:22px}
+    header p{margin:0; color:var(--muted); font-size:14px}
+    main{max-width:1000px; margin:0 auto; padding:16px}
+    .card{background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:16px}
+    .row{display:flex; gap:12px; flex-wrap:wrap}
+    textarea{width:100%; min-height:130px; resize:vertical; padding:12px; border-radius:12px; background:#0f1420; color:#e5e7eb; border:1px solid var(--border); font-size:14px;}
+    .controls{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+    button{border:none; border-radius:12px; padding:10px 14px; font-weight:600; cursor:pointer; background:var(--accent); color:#0b0d12}
+    button.ghost{background:#121826; color:#e5e7eb; border:1px solid var(--border)}
+    .table{width:100%; border-collapse:collapse; margin-top:12px;}
+    .table th,.table td{border-bottom:1px solid var(--border); padding:12px; font-size:14px; vertical-align:middle}
+    .table th{color:#c9d3e6; text-align:left}
+    .tag{display:inline-flex; align-items:center; gap:8px; border:1px solid var(--border); background:#0f1420; padding:8px 10px; border-radius:10px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;}
+    .swatch{width:18px; height:18px; border-radius:5px; border:1px solid #0006; box-shadow:inset 0 0 0 1px #fff2}
+    .muted{color:var(--muted)}
+    .grid{display:grid; grid-template-columns:1fr; gap:12px}
+    @media (min-width:860px){ .grid{grid-template-columns: 1fr 1fr} }
+    .footer{color:#9aa7bd; font-size:12px; margin-top:16px}
+    .toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#0f172a; border:1px solid var(--border); padding:10px 14px; border-radius:12px; box-shadow:0 10px 30px #0007; opacity:0; pointer-events:none; transition:opacity .25s ease}
+    .toast.show{opacity:1}
+    .err{color:#fca5a5}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>HEX → <code>RGB(…)</code> / <code>HSL(…)</code> 변환기</h1>
+    <p>여러 개의 색상 코드를 한 번에 붙여넣고, RGB/HSL 문자열을 클릭하여 즉시 복사하세요.</p>
+  </header>
+
+  <main>
+    <div class="card grid">
+      <section>
+        <h3 style="margin:0 0 8px">입력</h3>
+        <textarea id="input" spellcheck="false" placeholder="#c5c5c5  #09f\nfff, 123abc  \n 임의 텍스트 중에 있어도 인식합니다."></textarea>
+        <div class="controls" style="margin-top:8px">
+          <button id="convertBtn">변환</button>
+          <button id="clearBtn" class="ghost">초기화</button>
+          <span class="muted">지원 형식: <code>#RGB</code>, <code>#RRGGBB</code>, 앞의 <code>#</code>는 선택 사항</span>
+        </div>
+      </section>
+
+      <section>
+        <h3 style="margin:0 0 8px">빠른 사용법</h3>
+        <ol style="margin:0; padding-left:18px; color:#c9d3e6; font-size:14px; line-height:1.6">
+          <li>여러 Hex 코드를 아무 구분으로나 붙여넣기 (줄바꿈, 공백, 쉼표 모두 가능)</li>
+          <li>아래 표에서 <strong>RGB(…)</strong> 또는 <strong>HSL(…)</strong>을 클릭하면 즉시 복사</li>
+          <li>각 행 우측의 <em>복사</em> 버튼으로 RGB/HSL 둘 다 한 번에 복사 가능</li>
+        </ol>
+        <p class="footer">표준 sRGB → HSL 변환 (H: 도, S/L: %) — 소수점은 반올림</p>
+      </section>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between; align-items:center">
+        <h3 style="margin:0">결과</h3>
+        <div class="controls">
+          <button id="copyAllBtn" class="ghost" title="표의 모든 RGB/HSL 문자열을 줄마다 복사">모두 복사</button>
+        </div>
+      </div>
+
+      <table class="table" id="resultTable" aria-live="polite">
+        <thead>
+          <tr>
+            <th style="width:160px">원본</th>
+            <th>RGB</th>
+            <th>HSL</th>
+            <th style="width:120px">동작</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="4" class="muted">입력 후 “변환”을 누르세요.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <div class="toast" id="toast">복사되었습니다</div>
+
+  <script>
+    const $ = (s, r=document)=>r.querySelector(s);
+    const $$ = (s, r=document)=>Array.from(r.querySelectorAll(s));
+
+    const input = $('#input');
+    const tbody = $('#tbody');
+    const toast = $('#toast');
+
+    const showToast = (msg='복사되었습니다')=>{
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(showToast.tid);
+      showToast.tid = setTimeout(()=> toast.classList.remove('show'), 1200);
+    }
+
+    function extractHexTokens(text){
+      const re = /(#[0-9a-fA-F]{3,6}|0x[0-9a-fA-F]{6}|\b[0-9a-fA-F]{6}\b|\b[0-9a-fA-F]{3}\b)/g;
+      const found = (text.match(re) || []).map(t=>t.trim());
+      const normed = found.map(t=>{
+        t = t.replace(/^#/,'').replace(/^0x/i,'');
+        if(t.length===3) t = t.split('').map(ch=>ch+ch).join('');
+        return t.toLowerCase();
+      }).filter(t=>/^[0-9a-f]{6}$/.test(t));
+      const out=[]; const seen=new Set();
+      for(const t of normed){ if(!seen.has(t)){ out.push(t); seen.add(t);} }
+      return out;
+    }
+
+    function hexToRgb(hex){
+      const r = parseInt(hex.slice(0,2),16);
+      const g = parseInt(hex.slice(2,4),16);
+      const b = parseInt(hex.slice(4,6),16);
+      return {r,g,b};
+    }
+
+    function rgbToHsl(r,g,b){
+      r/=255; g/=255; b/=255;
+      const max = Math.max(r,g,b), min = Math.min(r,g,b);
+      const l = (max + min) / 2;
+      let h, s; const d = max - min;
+      if(d === 0){ h = 0; s = 0; }
+      else {
+        s = d / (1 - Math.abs(2*l - 1));
+        switch(max){
+          case r: h = ((g - b) / d) % 6; break;
+          case g: h = (b - r) / d + 2; break;
+          default: h = (r - g) / d + 4; break;
+        }
+        h *= 60; if(h < 0) h += 360;
+      }
+      return {
+        h: Math.round(h),
+        s: Math.round(s * 100),
+        l: Math.round(l * 100)
+      };
+    }
+
+    function fmtRGB({r,g,b}){ return `RGB(${r}, ${g}, ${b})`; }
+    function fmtHSL({h,s,l}){ return `HSL(${h}, ${s}, ${l})`; }
+
+    function buildRow(hex){
+      const rgb = hexToRgb(hex);
+      const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+      const rgbStr = fmtRGB(rgb);
+      const hslStr = fmtHSL(hsl);
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>
+          <span class="tag"><span class="swatch" style="background:#${hex}"></span><code>#${hex}</code></span>
+        </td>
+        <td>
+          <code class="tag copyme" title="클릭하여 복사" data-copy="${rgbStr}">${rgbStr}</code>
+        </td>
+        <td>
+          <code class="tag copyme" title="클릭하여 복사" data-copy="${hslStr}">${hslStr}</code>
+        </td>
+        <td>
+          <button class="ghost small" data-copy="${rgbStr} | ${hslStr}">둘 다 복사</button>
+        </td>`;
+      return tr;
+    }
+
+    function render(tokens){
+      tbody.innerHTML = '';
+      if(tokens.length === 0){
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td colspan="4" class="muted">유효한 Hex 코드를 찾지 못했습니다. 예: <code>#c5c5c5</code>, <code>09f</code>, <code>123abc</code></td>`;
+        tbody.appendChild(tr);
+        return;
+      }
+      for(const t of tokens){ tbody.appendChild(buildRow(t)); }
+    }
+
+    function convertNow(){
+      const tokens = extractHexTokens(input.value);
+      render(tokens);
+    }
+
+    document.addEventListener('click', (e)=>{
+      const target = e.target.closest('[data-copy]') || (e.target.classList.contains('copyme') && e.target);
+      if(target){
+        const text = target.getAttribute('data-copy') || target.textContent;
+        navigator.clipboard.writeText(text).then(()=> showToast('복사되었습니다')).catch(()=>{
+          const ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+          showToast('복사되었습니다');
+        });
+      }
+    });
+
+    $('#convertBtn').addEventListener('click', convertNow);
+    $('#clearBtn').addEventListener('click', ()=>{ input.value=''; convertNow(); input.focus(); });
+    $('#copyAllBtn').addEventListener('click', ()=>{
+      const lines = $$('#tbody tr').map(tr=>{
+        const t = tr.querySelector('code.tag');
+        const rgb = tr.children[1]?.querySelector('code')?.textContent || '';
+        const hsl = tr.children[2]?.querySelector('code')?.textContent || '';
+        return (t ? t.textContent : '').replace(/\s+/g,'') + ' → ' + rgb + ', ' + hsl;
+      }).filter(Boolean);
+      const payload = lines.join('\n');
+      navigator.clipboard.writeText(payload).then(()=> showToast('모두 복사됨')).catch(()=> showToast('복사 실패'));
+    });
+
+    let tid; input.addEventListener('input', ()=>{ clearTimeout(tid); tid = setTimeout(convertNow, 180); });
+
+    input.value = '#c5c5c5\n#09f, fff, 123abc, 000000  7f7f7f  ffeedd';
+    convertNow();
+  </script>
+</body>
+</html>
